@@ -4,6 +4,8 @@ god
 [![CI](https://github.com/Jenwein/mifit/actions/workflows/ci.yml/badge.svg)](https://github.com/Jenwein/mifit/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/mifit)](https://pypi.org/project/mifit/)
 
+**English** · [简体中文](https://github.com/Jenwein/mifit/blob/main/README.zh-CN.md)
+
 <!-- mcp-name: io.github.Jenwein/mifit -->
 
 Read your own Mi Fitness (小米运动健康) data from the Xiaomi cloud: a small
@@ -16,6 +18,10 @@ Python objects, so you can build on it.
 
 > **Unofficial.** Not affiliated with, endorsed by or supported by Xiaomi.
 > See [Disclaimer](https://github.com/Jenwein/mifit#disclaimer).
+
+Tried mifit on your device or in your region? [Open an issue](https://github.com/Jenwein/mifit/issues/new/choose)
+to tell us what worked or where you got stuck. Documentation fixes and code
+contributions are welcome too. See [Development](https://github.com/Jenwein/mifit#development) to get started.
 
 ## What it reads today
 
@@ -501,6 +507,9 @@ client, the renewal uses a fresh `requests.Session` of its own.
   rate-limited, but does not remove it.
 
 ## Development
+
+Feel free to open a pull request directly for documentation or small fixes.
+For a new feature or a larger change, please open an issue to discuss it first.
 
 ```bash
 git clone https://github.com/Jenwein/mifit.git
