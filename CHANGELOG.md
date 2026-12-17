@@ -5,7 +5,9 @@ All notable changes to mifit are listed here. The format follows
 0.x, a minor version can still change or remove parts of the API; the
 "Breaking" list of each version says what.
 
-## Unreleased
+## 0.4.1 — 2026-12-17
+
+Logins outside China now read from their own region's server.
 
 ### Added
 
@@ -14,6 +16,13 @@ All notable changes to mifit are listed here. The format follows
   cannot find the account's region.
 - `RegionError`: the login was approved, but the account's region is not clear.
 - `mifit login` prints the region it found.
+
+### Changed
+
+- In `mifit.auth.qr`, `LoginResult` has no `region_hint`, and `exchange_sts`
+  returns a session with an empty `region`;
+  `mifit.auth.account_region.with_account_region` fills it in. `login_qr` does
+  all of it.
 
 ### Fixed
 

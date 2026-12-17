@@ -153,14 +153,14 @@ def test_readme_tools_table_names_the_gps_switch():
     assert "`--allow-gps`" in row and "Allow GPS tracks" in row
 
 
-def test_version_is_0_4_0_with_its_changelog():
-    assert _pyproject()["project"]["version"] == "0.4.0"
+def test_version_is_0_4_1_with_its_changelog():
+    assert _pyproject()["project"]["version"] == "0.4.1"
     release = load_release_tool()
     notes = release.changelog_section(
-        (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), "0.4.0"
+        (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), "0.4.1"
     )
     notes = " ".join(notes.split())  # the CHANGELOG is hard-wrapped
-    for text in ("--transport http", "--allowed-host", "no authentication", "server.json"):
+    for text in ("--country CODE", "RegionError", "issues/2", "run `mifit login` once"):
         assert text in notes, text
 
 
