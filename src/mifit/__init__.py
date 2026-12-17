@@ -9,6 +9,7 @@ from mifit.errors import (
     AuthError,
     MiFitError,
     NotificationRequiredError,
+    RegionError,
     RenewalError,
 )
 from mifit.models.activity import ActivityDailySummary
@@ -46,6 +47,7 @@ __all__ = [
     "AuthError",
     "ApiError",
     "NotificationRequiredError",
+    "RegionError",
     "RenewalError",
     "StepRecord",
     "HeartRatePoint",

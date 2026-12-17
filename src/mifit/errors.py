@@ -53,6 +53,15 @@ class ApiError(MiFitError):
         self.payload = payload
 
 
+class RegionError(MiFitError):
+    """The login worked, but which region the account's data is in is not clear.
+
+    Each region has its own server, and a read on the wrong one gives no rows, so the
+    region is never guessed. Log in again with the country chosen in the Mi Fitness app
+    (``mifit login --country GB``, or ``country="GB"`` in ``MiFit.login_qr``).
+    """
+
+
 class NotificationRequiredError(MiFitError):
     """The login needs a security confirmation that only the account owner can give.
 

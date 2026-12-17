@@ -109,6 +109,7 @@ class FakeAccount:
             request=lambda http, sid, *, device_id: QrChallenge(LOGIN_URL, LOGIN_URL, self.LP_URL),
             poll=self.poll,
             exchange=lambda result, sid, http, *, device_id: make_session(),
+            locate=lambda session, http: session,
             save=self.saved.append,
             record=lambda event, session: None,
             http_factory=object,

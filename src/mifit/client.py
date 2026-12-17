@@ -523,16 +523,23 @@ class MiFit:
             self, domain, start, end, size=size, skip=skip, options=options
         )
 
-    def login_qr(self, on_qr: Callable[[str, str], None] | None = None) -> None:
+    def login_qr(
+        self,
+        on_qr: Callable[[str, str], None] | None = None,
+        *,
+        country: str | None = None,
+    ) -> None:
         """Log in again by QR code, save the new session and switch to it.
 
         ``on_qr(login_url, qr_payload)`` is called once the QR code exists so it
         can be shown to the user; the call then blocks until they approve it. If
         the login fails, the current session and transport are left untouched.
+        ``country`` (a two-letter code) names the country chosen in the Mi Fitness app,
+        for an account whose region the login cannot find (``RegionError``).
         Afterwards the client is store-backed: the login is logged, and later
         renewals are saved.
         """
-        session = _login_qr(http=self._http, on_qr=on_qr)
+        session = _login_qr(http=self._http, on_qr=on_qr, country=country)
         save_session(session)
         self._session = session
         self._store_backed = True

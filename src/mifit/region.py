@@ -13,6 +13,8 @@ The table is copied verbatim from the APK's ``assets/server_config/servers.json`
 
 from __future__ import annotations
 
+from mifit.errors import MiFitError
+
 BASE_HOST = "https://hlth.io.mi.com/"
 BASE_PATH = "app/v1/"
 SID = "miothealth"
@@ -268,13 +270,26 @@ COUNTRY_CODE_TO_REGION = {
 }
 
 
+# Every regional server there is, as the table names them.
+REGIONS = tuple(sorted(set(COUNTRY_CODE_TO_REGION.values())))
+
+# Codes people use that ISO 3166 (and so the table) spells differently.
+_COUNTRY_ALIASES = {"UK": "GB"}
+
+
 def region_for_country_code(cc: str | None) -> str | None:
     if not cc:
         return None
-    return COUNTRY_CODE_TO_REGION.get(cc.strip().upper())
+    code = cc.strip().upper()
+    return COUNTRY_CODE_TO_REGION.get(_COUNTRY_ALIASES.get(code, code))
 
 
 def regionalize(url: str, region: str) -> str:
+    """``url`` on the server of ``region``; ``MiFitError`` for a region there is not."""
+    if region not in REGIONS:
+        raise MiFitError(
+            f"The session has no valid Mi Fitness region ({region!r}); run `mifit login` again."
+        )
     if region == "cn":
         return url
     return url.replace("://", f"://{region}.", 1)

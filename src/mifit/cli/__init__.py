@@ -2,7 +2,8 @@
 
 The commands are ``mifit login``, ``mifit export``, ``mifit profile``, ``mifit raw`` and
 ``mifit mcp``.
-``login`` runs the QR login, shows the code in the terminal and stores the session.
+``login`` runs the QR login, shows the code in the terminal and stores the session;
+``--country`` names the account's country when its region cannot be found.
 ``export`` reads one domain (steps, heart rate, heart rate daily, consumption, sleep,
 spo2, spo2 daily, stress daily, activity daily, weight, workouts, workout detail) for a
 date range and writes ``{records, raw, notes}`` as JSON. ``profile`` reads the account
@@ -57,6 +58,7 @@ import requests
 # offline and off the real session files.
 import mifit
 from mifit import MiFit
+from mifit.auth.account_region import require_region_for_country
 from mifit.auth.lifetime import describe_session, record_event
 from mifit.auth.qr import login_qr
 from mifit.auth.session import save_session
@@ -150,7 +152,7 @@ def _cmd_login(args: argparse.Namespace) -> int:
     # Deliberately not ``MiFit().login_qr``: a first-time login has no stored
     # session, and constructing ``MiFit`` without one raises ``AuthError``.
     try:
-        session = login_qr(on_qr=_show_qr)
+        session = login_qr(on_qr=_show_qr, country=args.country)
     except NotificationRequiredError as exc:
         _eprint("error: Xiaomi requires a security confirmation before this login can finish.")
         _eprint("Open this URL, complete the confirmation, then run `mifit login` again:")
@@ -173,12 +175,22 @@ def _cmd_login(args: argparse.Namespace) -> int:
     # Only where the session went; never the session itself.
     where = f" to {path}" if path else ""
     print(f"Login successful. Session saved{where}.")
+    print(f"Mi Fitness region: {session.region}")
     return _EXIT_OK
 
 
 # ---------------------------------------------------------------------------
 # export
 # ---------------------------------------------------------------------------
+
+
+def _country_arg(value: str) -> str:
+    """argparse ``type=`` for ``--country``: a country the region table knows."""
+    try:
+        require_region_for_country(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return value
 
 
 def _date_arg(value: str) -> str:
@@ -613,6 +625,15 @@ def _build_parser() -> argparse.ArgumentParser:
 
     login = commands.add_parser(
         "login", help="log in by QR code and store the session for later commands"
+    )
+    login.add_argument(
+        "--country",
+        type=_country_arg,
+        metavar="CODE",
+        help=(
+            "the country chosen in the Mi Fitness app, as a two-letter code such as GB; only "
+            "needed when the login cannot find the account's region by itself"
+        ),
     )
     login.set_defaults(handler=_cmd_login)
 

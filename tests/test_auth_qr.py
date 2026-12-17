@@ -5,6 +5,7 @@ the network. Every credential, token, URL and id below is synthetic.
 """
 
 import base64
+import dataclasses
 import hashlib
 import json
 import re
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+import mifit.auth.qr as qr_module
 from mifit.auth.qr import (
     LoginResult,
     QrChallenge,
@@ -409,13 +411,6 @@ def test_poll_falls_back_to_the_extension_pragma_header_for_ssecurity_and_nonce(
     assert str(result.nonce) == str(SYNTH_NONCE)
 
 
-def test_poll_captures_a_region_hint_when_the_login_carries_one():
-    assert poll_qr_login(make_challenge(), FakeHttp(poll_ok())).region_hint is None
-
-    http = FakeHttp(poll_ok(userRegion="DE"))
-    assert poll_qr_login(make_challenge(), http).region_hint == "DE"
-
-
 def test_qr_challenge_repr_hides_the_session_bound_polling_url():
     text = repr(make_challenge())
 
@@ -572,31 +567,9 @@ def test_sts_without_a_device_id_leaves_it_empty():
     assert session.device_id == ""
 
 
-@pytest.mark.parametrize(
-    "hint, expected",
-    [
-        (None, "cn"),
-        ("", "cn"),
-        ("CN", "cn"),
-        ("DE", "de"),
-        ("us", "us"),
-        ("SG", "sg"),
-        ("sg", "sg"),  # already a backend region code
-        ("ZZ", "cn"),  # unknown -> default
-    ],
-)
-def test_sts_resolves_region_from_the_hint_defaulting_to_cn(hint, expected):
-    result = make_result(region_hint=hint)
-
-    session = exchange_sts(result, SYNTH_SID, FakeHttp(sts_ok()))
-
-    assert session.region == expected
-
-
-def test_sts_region_defaults_to_cn_without_a_hint():
-    session = exchange_sts(make_result(), SYNTH_SID, FakeHttp(sts_ok()))
-
-    assert session.region == "cn"
+def test_sts_leaves_the_region_open():
+    """The login does not say the region; ``with_account_region`` finds it."""
+    assert exchange_sts(make_result(), SYNTH_SID, FakeHttp(sts_ok())).region == ""
 
 
 @pytest.mark.parametrize("missing", ["ssecurity", "location", "user_id"])
@@ -618,7 +591,9 @@ def test_login_builds_valid_session():
     http = FakeHttp(qr_ok(), poll_ok(), sts_ok())
     shown = []
 
-    session = login_qr(http, on_qr=lambda login_url, qr: shown.append((login_url, qr)))
+    session = login_qr(
+        http, on_qr=lambda login_url, qr: shown.append((login_url, qr)), country="GB"
+    )
 
     assert shown == [(SYNTH_LOGIN_URL, SYNTH_QR)]
     assert [call.url for call in http.calls] == [
@@ -631,7 +606,7 @@ def test_login_builds_valid_session():
     assert session.c_user_id == SYNTH_C_USER_ID
     assert session.ssecurity == SYNTH_SSECURITY
     assert session.service_token == SYNTH_SERVICE_TOKEN
-    assert session.region == "cn"
+    assert session.region == "de"
     assert http.calls[2].params["clientSign"] == expected_client_sign(
         SYNTH_NONCE, SYNTH_SSECURITY
     )
@@ -640,7 +615,7 @@ def test_login_builds_valid_session():
 def test_login_qr_sends_one_device_id_on_both_account_requests():
     http = FakeHttp(qr_ok(), poll_ok(), sts_ok())
 
-    session = login_qr(http)
+    session = login_qr(http, country="CN")
 
     assert re.fullmatch("[0-9A-F]{16}", session.device_id)
     assert http.calls[0].cookies == {"deviceId": session.device_id}
@@ -650,8 +625,8 @@ def test_login_qr_sends_one_device_id_on_both_account_requests():
 
 
 def test_login_qr_makes_a_fresh_device_id_per_login():
-    first = login_qr(FakeHttp(qr_ok(), poll_ok(), sts_ok()))
-    second = login_qr(FakeHttp(qr_ok(), poll_ok(), sts_ok()))
+    first = login_qr(FakeHttp(qr_ok(), poll_ok(), sts_ok()), country="CN")
+    second = login_qr(FakeHttp(qr_ok(), poll_ok(), sts_ok()), country="CN")
 
     assert first.device_id != second.device_id
 
@@ -668,7 +643,11 @@ def test_login_qr_shows_the_qr_before_it_starts_polling():
     events = []
     http = FakeHttp(qr_ok(), poll_ok(), sts_ok(), events=events)
 
-    login_qr(http, on_qr=lambda login_url, qr: events.append(("on_qr", login_url)))
+    login_qr(
+        http,
+        on_qr=lambda login_url, qr: events.append(("on_qr", login_url)),
+        country="CN",
+    )
 
     assert events == [
         ("get", EXPECTED_QR_REQUEST_URL),
@@ -692,7 +671,7 @@ def test_login_qr_stops_at_a_notification_requirement_without_calling_sts():
 def test_login_qr_works_without_a_ui_callback():
     http = FakeHttp(qr_ok(), poll_ok(), sts_ok())
 
-    assert login_qr(http).is_valid()
+    assert login_qr(http, country="CN").is_valid()
 
 
 def test_default_http_is_a_requests_session(monkeypatch):
@@ -705,7 +684,30 @@ def test_default_http_is_a_requests_session(monkeypatch):
 
     monkeypatch.setattr(requests, "Session", fake_session)
 
-    assert login_qr(on_qr=lambda *_: None).is_valid()
+    assert login_qr(on_qr=lambda *_: None, country="CN").is_valid()
     # One shared session serves all three requests (cookies persist across them).
     assert created == [True]
     assert len(http.calls) == 3
+
+
+def test_login_qr_looks_the_region_up_with_the_same_http(monkeypatch):
+    http = FakeHttp(qr_ok(), poll_ok(), sts_ok())
+    asked = []
+
+    def locate(session, http, *, country):
+        asked.append((session.region, session.service_token, http, country))
+        return dataclasses.replace(session, region="de")
+
+    monkeypatch.setattr(qr_module, "with_account_region", locate)
+
+    assert login_qr(http).region == "de"
+    assert asked == [("", SYNTH_SERVICE_TOKEN, http, None)]
+
+
+def test_login_qr_refuses_an_unknown_country_before_any_request():
+    http = FakeHttp()
+
+    with pytest.raises(ValueError, match="unknown country code"):
+        login_qr(http, country="ZZ")
+
+    assert http.calls == []

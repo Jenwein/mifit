@@ -25,7 +25,7 @@ from mifit.chunks import plan_chunks
 from mifit.cli.partial import append_part, start_partial
 from mifit.paths import default_session_log_path
 from mifit.domains.base import REGISTRY, DomainResult
-from mifit.errors import ApiError, AuthError, NotificationRequiredError
+from mifit.errors import ApiError, AuthError, NotificationRequiredError, RegionError
 from mifit.models.activity import ActivityDailySummary
 from mifit.models.consumption import ConsumptionRecord
 from mifit.models.heart_rate import HeartRateDailySummary, HeartRatePoint
@@ -286,8 +286,8 @@ class LoginRecorder:
         monkeypatch.setattr(cli, "login_qr", self._login_qr)
         monkeypatch.setattr(cli, "save_session", self._save_session)
 
-    def _login_qr(self, http=None, on_qr=None):
-        self.login_kwargs.append({"http": http, "on_qr": on_qr})
+    def _login_qr(self, http=None, on_qr=None, *, country=None):
+        self.login_kwargs.append({"http": http, "on_qr": on_qr, "country": country})
         if on_qr is not None and self.show_qr:
             on_qr(LOGIN_URL, QR_IMAGE_URL)
         if self.error is not None:
@@ -2161,6 +2161,41 @@ def test_login_records_a_login_event(monkeypatch):
 
     assert rc == 0
     assert events == [("login", recorder.session)]
+
+
+def test_login_prints_the_region_and_names_no_country_by_default(monkeypatch, capsys):
+    recorder = LoginRecorder(monkeypatch)
+
+    assert cli.main(["login"]) == 0
+
+    assert recorder.login_kwargs[0]["country"] is None
+    assert "Mi Fitness region: cn" in capsys.readouterr().out
+
+
+def test_login_country_is_passed_on(monkeypatch):
+    recorder = LoginRecorder(monkeypatch)
+
+    assert cli.main(["login", "--country", "GB"]) == 0
+
+    assert recorder.login_kwargs[0]["country"] == "GB"
+
+
+def test_login_refuses_an_unknown_country_before_logging_in(monkeypatch, capsys):
+    recorder = LoginRecorder(monkeypatch)
+
+    assert cli.main(["login", "--country", "ZZ"]) == 2
+
+    assert recorder.login_kwargs == []
+    assert "unknown country code 'ZZ'" in capsys.readouterr().err
+
+
+def test_login_with_an_unclear_region_saves_nothing(monkeypatch, capsys):
+    recorder = LoginRecorder(monkeypatch, error=RegionError("Name the country."))
+
+    assert cli.main(["login"]) == 1
+
+    assert recorder.saved == []
+    assert "error: Name the country." in capsys.readouterr().err
 
 
 def test_login_records_no_event_when_the_login_fails(monkeypatch):

@@ -3,10 +3,10 @@
 ``LoginFlow.start`` asks the account service for a QR login (``request_qr_login``) and
 returns the code at once, as a PNG and its login URL; a background job then waits for
 the user to approve it (``poll_qr_login``), trades the result for a session
-(``exchange_sts``), saves it where ``mifit login`` does and logs the login. It is
-``mifit login``'s flow (``login_qr``: one HTTP client and one device id for the three
-requests), split so the tool call does not block for minutes. ``view`` says how it
-stands.
+(``exchange_sts``), finds the account's region (``with_account_region``), saves the
+session where ``mifit login`` does and logs the login. It is ``mifit login``'s flow
+(``login_qr``: one HTTP client and one device id for the account requests), split so
+the tool call does not block for minutes. ``view`` says how it stands.
 
 The PNG is also written to ``~/.mifit/login-qr.png`` and opened on this computer, for
 an AI client that does not show images; the file is deleted when the login ends. A
@@ -35,6 +35,7 @@ import qrcode
 import requests
 from qrcode.image.pure import PyPNGImage
 
+from mifit.auth.account_region import with_account_region
 from mifit.auth.lifetime import record_event
 from mifit.auth.qr import exchange_sts, new_device_id, poll_qr_login, request_qr_login
 from mifit.auth.session import save_session
@@ -135,6 +136,7 @@ class LoginFlow:
         request: Callable[..., Any] = request_qr_login,
         poll: Callable[..., Any] = poll_qr_login,
         exchange: Callable[..., Any] = exchange_sts,
+        locate: Callable[..., Any] = with_account_region,
         save: Callable[..., Any] = save_session,
         record: Callable[..., Any] = record_event,
         http_factory: Callable[[], Any] | None = None,
@@ -147,6 +149,7 @@ class LoginFlow:
         self._request = request
         self._poll = poll
         self._exchange = exchange
+        self._locate = locate
         self._save = save
         self._record = record
         self._http_factory = http_factory if http_factory is not None else requests.Session
@@ -242,6 +245,10 @@ class LoginFlow:
             return LoginView("confirmation_required", _CONFIRM if opened else _CONFIRM_UNOPENED)
         except requests.ReadTimeout:  # the long poll ran out: nobody approved in time
             return LoginView("expired", _EXPIRED)
+        except Exception as exc:
+            return _failed(exc)
+        try:
+            session = self._locate(session, http)
         except Exception as exc:
             return _failed(exc)
         try:

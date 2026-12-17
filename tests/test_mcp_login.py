@@ -5,6 +5,7 @@ opener are fakes; the job a login spawns is run by hand. Every URL and credentia
 is synthetic.
 """
 
+import dataclasses
 import threading
 import time
 
@@ -13,7 +14,7 @@ import requests
 
 from mcp_fakes import make_session
 from mifit.auth.qr import QrChallenge
-from mifit.errors import ApiError, NotificationRequiredError
+from mifit.errors import ApiError, NotificationRequiredError, RegionError
 from mifit.mcp_server.login import LOGIN_QR_FILE_NAME, LoginFlow, LoginView, qr_png
 from mifit.region import SID
 
@@ -22,6 +23,7 @@ QR_URL = "https://account.xiaomi.com/synthetic/mcp-qr?t=synthetic-qr"
 LP_URL = "https://account.xiaomi.com/longPolling/synthetic?SYNTH-LP-SECRET"
 NOTE_URL = "https://account.xiaomi.com/synthetic/confirm?SYNTH-NOTE-SECRET"
 SESSION = make_session()
+UNLOCATED = dataclasses.replace(SESSION, region="")
 
 PENDING = (
     "Scan the QR code with the Xiaomi or Mi Fitness app and approve the login, or open "
@@ -53,10 +55,11 @@ class Harness:
     """A ``LoginFlow`` on fakes, recording what it did."""
 
     def __init__(self, tmp_path, *, poll_error=None, request_error=None, save_error=None,
-                 opener_result=True, request_delay=0.0, remote=False):
+                 locate_error=None, opener_result=True, request_delay=0.0, remote=False):
         self.poll_error = poll_error
         self.request_error = request_error
         self.save_error = save_error
+        self.locate_error = locate_error
         self.opener_result = opener_result
         self.request_delay = request_delay
         self.jobs = []
@@ -77,6 +80,7 @@ class Harness:
             request=self.request,
             poll=self.poll,
             exchange=self.exchange,
+            locate=self.locate,
             save=self.save,
             record=self.record,
             http_factory=object,
@@ -101,6 +105,13 @@ class Harness:
 
     def exchange(self, result, sid, http, *, device_id):
         self.exchanges.append((result, sid, http, device_id))
+        return UNLOCATED
+
+    def locate(self, session, http):
+        assert session is UNLOCATED
+        assert http is self.exchanges[-1][2]
+        if self.locate_error is not None:
+            raise self.locate_error
         return SESSION
 
     def save(self, session):
@@ -328,3 +339,11 @@ def test_remote_login_leaves_a_local_qr_file_alone(tmp_path):
     h.flow.start()
     h.finish()
     assert h.qr_path.read_bytes() == b"another server's code"
+
+
+def test_an_unclear_region_fails_the_login_and_saves_nothing(tmp_path):
+    h = Harness(tmp_path, locate_error=RegionError("Run `mifit login --country GB`."))
+    h.flow.start()
+
+    assert h.finish() == LoginView("failed", "Login failed: Run `mifit login --country GB`.")
+    assert h.saved == h.recorded == h.switched == []
