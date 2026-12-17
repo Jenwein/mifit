@@ -451,7 +451,7 @@ def test_session_property_returns_the_session_in_use(build, monkeypatch):
     with pytest.raises(AttributeError):
         client.session = second  # read-only: use login_qr to switch sessions
 
-    monkeypatch.setattr(client_module, "_login_qr", lambda http=None, on_qr=None: second)
+    monkeypatch.setattr(client_module, "_login_qr", lambda **_: second)
     monkeypatch.setattr(client_module, "save_session", lambda session, path=None: None)
     client.login_qr()
 
@@ -556,8 +556,8 @@ def test_login_qr_stores_session_and_switches_transport(monkeypatch):
         built.append(fake)
         return fake
 
-    def fake_login(http=None, on_qr=None):
-        login_calls.append({"http": http, "on_qr": on_qr})
+    def fake_login(http=None, on_qr=None, *, country=None):
+        login_calls.append({"http": http, "on_qr": on_qr, "country": country})
         return new_session
 
     def on_qr(login_url, qr_payload):
@@ -570,10 +570,10 @@ def test_login_qr_stores_session_and_switches_transport(monkeypatch):
     )
     client = MiFit(old_session, http=http)
 
-    returned = client.login_qr(on_qr=on_qr)
+    returned = client.login_qr(on_qr=on_qr, country="GB")
 
     assert returned is None
-    assert login_calls == [{"http": http, "on_qr": on_qr}]
+    assert login_calls == [{"http": http, "on_qr": on_qr, "country": "GB"}]
     assert saved == [new_session]
     # A fresh transport was built from the new session and is the one in use.
     assert [t.session for t in built] == [old_session, new_session]
@@ -592,7 +592,7 @@ def test_login_qr_failure_keeps_the_existing_session(monkeypatch):
         built.append(fake)
         return fake
 
-    def failing_login(http=None, on_qr=None):
+    def failing_login(**_):
         raise AuthError("login refused")
 
     monkeypatch.setattr(client_module, "Transport", factory)
@@ -839,7 +839,7 @@ def test_login_qr_keeps_the_renew_hook_and_becomes_store_backed(monkeypatch):
         return PagedFake(load_fixture("steps_daily_sample.json"))
 
     monkeypatch.setattr(client_module, "Transport", factory)
-    monkeypatch.setattr(client_module, "_login_qr", lambda http=None, on_qr=None: logged_in)
+    monkeypatch.setattr(client_module, "_login_qr", lambda **_: logged_in)
     recorder = RenewalRecorder(monkeypatch, result=renewed)
     client = MiFit(explicit)
 

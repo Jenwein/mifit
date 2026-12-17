@@ -80,6 +80,18 @@ permissions.
 If Xiaomi asks for an extra security confirmation, `mifit login` prints a URL:
 open it, confirm, then run `mifit login` again.
 
+Xiaomi keeps each region's data on its own server. After you approve the login,
+mifit asks the six regional servers which of them your account is registered on
+and prints the region it found. If that is not clear, the login stops and asks
+you to name the country you chose in the Mi Fitness app, by its two-letter code:
+
+```bash
+mifit login --country GB
+```
+
+If exports are empty although the app shows data, check the printed region: log
+in again, with `--country` if it is not yours.
+
 ## Use with an AI assistant (MCP)
 
 `mifit mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
@@ -385,8 +397,9 @@ reports (see `raw_window` for a complete window). Errors specific to mifit
 derive from `mifit.MiFitError`: `AuthError` (no usable session, or HTTP 401),
 its subclass `RenewalError` (an HTTP 401 the automatic renewal could not fix;
 log in again), `ApiError` (the service refused the request or sent something
-unreadable) and `NotificationRequiredError` (raised by the login when Xiaomi
-asks for a security confirmation). Network failures surface as `requests`
+unreadable), `NotificationRequiredError` (raised by the login when Xiaomi asks
+for a security confirmation) and `RegionError` (raised by the login when the
+account's region is not clear; pass `country="GB"` to `login_qr`). Network failures surface as `requests`
 exceptions, and a bad date argument raises `ValueError` or `TypeError`.
 
 For a long range, `read_chunks` reads one chunk at a time (the CLI's chunk
@@ -492,8 +505,9 @@ client, the renewal uses a fresh `requests.Session` of its own.
   `~/.mifit/session-log.jsonl`. (An HTTP 401 can also mean the request
   signature was refused; a 401 right after a renewal is taken to mean that and
   is not retried.)
-- **Narrowly tested.** One account in the China region. Other regions are
-  routed but unverified, and Xiaomi can change the protocol at any time.
+- **Narrowly tested.** One account in the China region. Finding the region and
+  routing to it are in place for the others, but reading data there is
+  unverified, and Xiaomi can change the protocol at any time.
 - **Be gentle with the service.** Requests are sent one at a time with about a
   second's pause plus random jitter. Long ranges are read in chunks, and a
   range over 92 days needs `--long`. This lowers the risk of being

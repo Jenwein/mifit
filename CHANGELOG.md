@@ -5,6 +5,26 @@ All notable changes to mifit are listed here. The format follows
 0.x, a minor version can still change or remove parts of the API; the
 "Breaking" list of each version says what.
 
+## Unreleased
+
+### Added
+
+- `mifit login --country CODE`, and `country=` in `MiFit.login_qr`: name the
+  country chosen in the Mi Fitness app, as a two-letter code, when the login
+  cannot find the account's region.
+- `RegionError`: the login was approved, but the account's region is not clear.
+- `mifit login` prints the region it found.
+
+### Fixed
+
+- Accounts outside China were read from the China server, so every export gave
+  0 records and no error
+  ([#2](https://github.com/Jenwein/mifit/issues/2)). The login, the MCP
+  server's included, now asks the regional servers where the account is
+  registered and, of several, takes the one with the newest daily steps.
+  Sessions saved by an earlier version keep their region: outside China, run
+  `mifit login` once after upgrading.
+
 ## 0.4.0 — 2026-10-29
 
 `mifit mcp` can now also run as a service for AI assistants on other machines.

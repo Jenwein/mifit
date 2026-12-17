@@ -19,7 +19,8 @@ The flow mirrors the Xiaomi account SDK that ships inside the Mi Fitness APK:
    calls the STS URL from the result, which answers with the service-scoped
    token as a cookie.
 
-``login_qr`` strings the three together. Every function takes an injectable
+``login_qr`` strings the three together and then finds the region the account's data
+is in (``mifit.auth.account_region``). Every function takes an injectable
 ``http`` (anything with ``.get(url, ...)`` returning an object with
 ``.status_code``, ``.text``, ``.cookies`` and ``.headers``; a ``requests.Session``
 by default) so tests run without a network.
@@ -43,9 +44,10 @@ from http.cookies import CookieError, SimpleCookie
 from typing import Any, Callable
 from urllib.parse import urlencode, urlparse
 
+from mifit.auth.account_region import require_region_for_country, with_account_region
 from mifit.auth.session import Session
 from mifit.errors import ApiError, NotificationRequiredError
-from mifit.region import COUNTRY_CODE_TO_REGION, SID, region_for_country_code
+from mifit.region import SID
 
 __all__ = [
     "ACCOUNT_DOMAIN",
@@ -67,10 +69,6 @@ _REQUEST_TIMEOUT_S = 30.0
 # so its read timeout must be far longer than an ordinary request's.
 _LONG_POLL_TIMEOUT_S = 120.0
 
-# Keys under which a login result might carry the account's country/region. None of
-# them is confirmed against a live response; the hint is optional and best-effort.
-_REGION_HINT_KEYS = ("userRegion", "user_region", "region", "countryCode", "country")
-_KNOWN_REGIONS = frozenset(COUNTRY_CODE_TO_REGION.values()) | {"cn"}
 _REDACTED = "<redacted>"
 
 
@@ -97,7 +95,6 @@ class LoginResult:
 
     ``nonce`` is the account login nonce as decimal text (or an int, when built
     by hand); it is not the per-request nonce used to sign health requests.
-    ``region_hint`` is an optional country/region the login response carried.
     """
 
     pass_token: str
@@ -106,7 +103,6 @@ class LoginResult:
     nonce: int | str
     location: str
     user_id: str
-    region_hint: str | None = None
 
     def __repr__(self) -> str:
         return (
@@ -116,8 +112,7 @@ class LoginResult:
             f"pass_token={_REDACTED}, "
             f"ssecurity={_REDACTED}, "
             f"nonce={_REDACTED}, "
-            f"location={_REDACTED}, "
-            f"region_hint={self.region_hint!r})"
+            f"location={_REDACTED})"
         )
 
 
@@ -287,19 +282,6 @@ def _response_cookies(response: Any) -> dict[str, str]:
     return cookies
 
 
-def _resolve_region(hint: str | None) -> str:
-    """Map a country code or backend region code to a region; default ``cn``."""
-    text = (hint or "").strip()
-    if not text:
-        return "cn"
-    region = region_for_country_code(text)
-    if region:
-        return region
-    if text.lower() in _KNOWN_REGIONS:
-        return text.lower()
-    return "cn"
-
-
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -375,9 +357,6 @@ def _parse_login_content(
     if missing or nonce is None:
         raise _missing_fields_error(result_label or f"{what} result", missing, payload)
 
-    region_hint = next(
-        (text for key in _REGION_HINT_KEYS if (text := _text(payload.get(key)))), None
-    )
     return LoginResult(
         pass_token=pass_token,
         c_user_id=c_user_id,
@@ -385,7 +364,6 @@ def _parse_login_content(
         nonce=nonce,
         location=location,
         user_id=user_id,
-        region_hint=region_hint,
     )
 
 
@@ -465,10 +443,10 @@ def exchange_sts(
     response) and without cookies, then reads ``<sid>_serviceToken`` (falling back
     to ``serviceToken``) from the response cookies. Other cookies from that
     response are kept in ``extra_cookies``. The session keeps ``result.pass_token``
-    and ``device_id`` so it can be renewed later. The region comes from
-    ``result.region_hint`` and defaults to ``cn``. Raises ``ApiError`` on an
-    incomplete result, a non-https STS URL, an HTTP error or a response without a
-    token.
+    and ``device_id`` so it can be renewed later. Its ``region`` is empty:
+    the login does not say it, and ``with_account_region`` finds it. Raises
+    ``ApiError`` on an incomplete result, a non-https STS URL, an HTTP error or a
+    response without a token.
     """
     nonce = _nonce_text(result.nonce)
     missing = [
@@ -525,7 +503,7 @@ def exchange_sts(
         c_user_id=str(result.c_user_id),
         service_token=service_token,
         ssecurity=result.ssecurity,
-        region=_resolve_region(result.region_hint),
+        region="",
         created_at=_utc_now_iso(),
         extra_cookies=extra_cookies,
         pass_token=result.pass_token,
@@ -538,21 +516,30 @@ def login_qr(
     on_qr: Callable[[str, str], None] | None = None,
     *,
     sid: str = SID,
+    country: str | None = None,
 ) -> Session:
     """Run the whole QR login and return the resulting ``Session``.
 
     ``on_qr(login_url, qr_payload)`` is called once the QR session exists and before
     polling starts, so a UI can show the code while the user approves; it is
     optional only for headless callers that obtain the code some other way. One
-    ``http`` client is shared by all three requests so cookies persist between them.
+    ``http`` client is shared by all the requests so cookies persist between them.
     One fresh device id per login goes to both account requests as the ``deviceId``
     cookie and is kept in the session. Blocks until the user approves, the poll
     fails or ``NotificationRequiredError`` says an extra confirmation is needed.
+
+    The region the account's data is in is looked up after the approval; a lookup that
+    does not settle it raises ``RegionError``. ``country``, the two-letter code of the
+    country chosen in the Mi Fitness app, decides it instead; an unknown code raises
+    ``ValueError`` before any request.
     """
+    if country is not None:
+        require_region_for_country(country)
     http = _http_or_default(http)
     device_id = new_device_id()
     challenge = request_qr_login(http, sid, device_id=device_id)
     if on_qr is not None:
         on_qr(challenge.login_url, challenge.qr_payload)
     result = poll_qr_login(challenge, http, device_id=device_id)
-    return exchange_sts(result, sid, http, device_id=device_id)
+    session = exchange_sts(result, sid, http, device_id=device_id)
+    return with_account_region(session, http, country=country)
